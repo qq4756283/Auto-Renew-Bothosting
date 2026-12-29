@@ -273,7 +273,7 @@ def detect_timezone() -> str:
         proxy = os.environ.get("PROXY_SERVER", "").strip()
         proxies = {"http": proxy, "https": proxy} if os.environ.get("IS_PROXY", "false").lower() == "true" and proxy else None
         try:
-            _TZ = requests.get("https://ipapi.co/json/", proxies=proxies, timeout=15).json().get("timezone") or "UTC"
+            _TZ = requests.get("https://api.ip.sb/geoip", proxies=proxies, timeout=15).json().get("timezone") or "UTC"
         except Exception:
             _TZ = "UTC"
     return _TZ
