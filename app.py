@@ -797,6 +797,9 @@ def format_countdown(countdown_str: str) -> str:
 
 # 归一化日期为 YYYY/MM/DD
 def normalize_date(date_str: str) -> str:
+    m = re.match(r"^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$", date_str.strip())
+    if m:
+        return f"{m.group(1)}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
     parts = date_str.split('/')
     if len(parts) == 3:
         if len(parts[2]) == 4:   # MM/DD/YYYY
@@ -808,7 +811,7 @@ def normalize_date(date_str: str) -> str:
 DATE_RE = r"(\d{4}/\d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}/\d{4})"
 
 # 获取过期日期
-DATE_RE = r"(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})"
+DATE_RE = r"(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日)"
 def extract_expiry_date(page_source: str) -> str:
     patterns = [
         r"[Ee]xpires\s*[:\-]?\s*" + DATE_RE,   # 优先匹配包含 "Expires" 的
@@ -922,32 +925,17 @@ def main():
                 current_url = sb.get_current_url()
                 current_title = sb.get_title()
                 print(f"📝 当前URL: {current_url}, Title: {current_title}")
-
-                # 站点会按浏览器语言本地化(中文界面会让后面所有英文选择器失效), 先诊断并强制英文
+                # 站点会按账号/浏览器语言本地化(本次是 zh-Hans), 下面全是英文选择器; 把语言 cookie 切回英文再进账单页
                 try:
-                    info = sb.execute_script(
-                        "return {langs: navigator.languages, lang: navigator.language,"
-                        " cookie: document.cookie,"
-                        " ls: (function(){try{return localStorage.getItem('bh_lang')}catch(e){return 'err'}})(),"
-                        " htmlLang: document.documentElement.lang, title: document.title};")
-                    print("🔎 语言诊断:", info)
-                    print("🔎 页面文本:", sb.get_page_text()[:400].replace("\n", " | "))
-                except Exception as e:
-                    print("🔎 语言诊断失败:", e)
-                try:
-                    sb.execute_script(
-                        "document.cookie='bh_lang=en; Path=/; Max-Age=31536000; SameSite=Lax';"
-                        "try{localStorage.setItem('bh_lang','en')}catch(e){}")
-                    sb.driver.execute_cdp_cmd("Emulation.setLocaleOverride", {"locale": "en-US"})
-                    ua = sb.driver.execute_script("return navigator.userAgent")
-                    sb.driver.execute_cdp_cmd("Network.setUserAgentOverride",
-                                              {"userAgent": ua, "acceptLanguage": "en-US,en;q=0.9"})
+                    sb.driver.execute_cdp_cmd("Network.setCookie", {
+                        "name": "bh_lang", "value": "en", "domain": "bot-hosting.net", "path": "/"})
+                    sb.execute_script("try{localStorage.setItem('bh_lang','en')}catch(e){}")
                     sb.open(f"{BASE_URL}/dash/billings")
                     sb.wait_for_ready_state_complete()
                     sb.sleep(3)
-                    print("🔎 强制英文后 Title:", sb.get_title())
+                    print("🔎 切换英文后 Title:", sb.get_title())
                 except Exception as e:
-                    print("🔎 强制英文失败:", e)
+                    print("🔎 切换英文失败:", e)
 
                 if "/dash/billings" in current_url and "/login" not in current_url and "error=" not in current_url:
                     login_ok = True
@@ -979,6 +967,8 @@ def main():
         possible_selectors = [
             'type:button("Renew free plan")',
             'button:contains("Renew free plan")',
+            'button:contains("续期免费套餐")',
+            'button:contains("續期免費方案")',
             '[class*="btn btn-primary btn-sm"]',
         ]
 
@@ -988,11 +978,13 @@ def main():
                     button_text = sb.get_text(selector)
                     # "Renew in HH:MM:SS" / "Renewal cooldown HH:MM:SS" 都表示冷却中, 时间为距可续期的剩余时长
                     match = re.search(r"(?:Renew in|Renewal cooldown)\s+(\d{1,2}:\d{2}:\d{2})", button_text, re.I)
+                    if not match:
+                        match = re.search(r"(\d{1,2}:\d{2}:\d{2})\s*(?:后可续期|後可續期)", button_text)
                     if match:
                         countdown_text = match.group(1)
                         print(f"⏳ 续期冷却中, 未到续期时间: '{button_text}'")
                         break
-                    elif "Renew" in button_text:
+                    elif "Renew" in button_text or "续期" in button_text or "續期" in button_text:
                         outer_renew_selector = selector
                         print(f"✅ 续期按钮可用: '{button_text}'")
                         break
@@ -1020,6 +1012,8 @@ def main():
                 'button:contains("Continue with the free plan")',
                 'div[role="dialog"] button.btn-ghost:contains("Continue with the free plan")',
                 'xpath://button[contains(normalize-space(.), "Continue with the free plan")]',
+                'button:contains("继续使用免费套餐")',
+                'button:contains("繼續使用免費方案")',
             ]
             for _ in range(15):
                 clicked = False
@@ -1090,6 +1084,8 @@ def main():
                 new_page_text = sb.get_page_source()
             new_expiry = get_expiry_from_dom(sb) or extract_expiry_date(new_page_text)
             new_match = re.search(r"(?:Renewal cooldown|Renew in)\s+(\d{1,2}:\d{2}:\d{2})", new_page_text)
+            if not new_match:
+                new_match = re.search(r"(\d{1,2}:\d{2}:\d{2})\s*(?:后可续期|後可續期)", new_page_text)
             if new_match:
                 new_countdown = new_match.group(1)
                 print(f"✅ 续期成功！新的倒计时: {new_countdown}")
