@@ -312,6 +312,28 @@ def is_ad_vignette(sb) -> bool:
     return False
 
 
+def back_if_ad_tab(sb) -> bool:
+    """点续期按钮/验证框后广告有时把当前标签页整个带走(不在 iframe 里, is_ad_vignette 认不出)。
+    URL 不在 bot-hosting.net 就返回来。"""
+    try:
+        cur = sb.get_current_url() or ""
+        if cur and "bot-hosting.net" not in cur:
+            print(f"⚠️ 广告把标签页带到: {cur[:120]} — 返回")
+            try:
+                sb.go_back()
+            except Exception:
+                try:
+                    sb.back()
+                except Exception:
+                    pass
+            sb.wait_for_ready_state_complete()
+            sb.sleep(3)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _ad_close_el(sb, generic=False):
     """当前文档里的广告 Close 按钮: 优先最内层的文字节点。
     返回 (元素, 视口坐标 [x, y, w, h], 命中的选择器) 或 (None, None, None)"""
@@ -735,6 +757,7 @@ def solve_turnstile(sb, timeout=120, tag="Turnstile", first_wait=FIRST_WAIT,
     clicks = 0
     attempts = 0
     while time.time() < deadline:
+        back_if_ad_tab(sb)
         if turnstile_token(sb):
             print(f"✅ {tag}已通过(已获取 token)")
             return True
@@ -1012,6 +1035,7 @@ def main():
                 sb.sleep(2)
                 sb.click(outer_renew_selector)
                 sb.sleep(6)
+                back_if_ad_tab(sb)
             except Exception as e:
                 print(f"❌ 点击外部按钮失败: {e}")
                 send_telegram_message(format_notification("❌ 续期失败", error="点击外部续期按钮出错"))
@@ -1078,6 +1102,22 @@ def main():
 
             modal_button_clicked = False
             try:
+                sb.execute_script("""
+                    if (!window.__bhFetchLog) {
+                      window.__bhFetchLog = [];
+                      var of = window.fetch;
+                      window.fetch = function() {
+                        var args = arguments;
+                        return of.apply(this, args).then(function(r){
+                          try { r.clone().text().then(function(t){ window.__bhFetchLog.push({url:String(args[0]), status:r.status, body:t.slice(0,600)}); }); } catch(e){}
+                          return r;
+                        });
+                      };
+                    }
+                """)
+            except Exception as e:
+                print("   [diag] fetch hook err:", e)
+            try:
                 selector = 'div[role="dialog"] button.btn-primary' 
                 sb.click(selector, timeout=8)
                 modal_button_clicked = True
@@ -1090,6 +1130,7 @@ def main():
                 print("   [diag] after renew click url:", sb.get_current_url())
                 print("   [diag] after renew click body:",
                       (sb.execute_script("return document.body.innerText") or "")[:500].replace("\n", " | "))
+                print("   [diag] fetch log:", sb.execute_script("return JSON.stringify(window.__bhFetchLog||[])")[:800])
                 print("   [diag] dialog text:",
                       (sb.execute_script("var d=document.querySelector('[role=dialog],dialog');return d?d.innerText.slice(0,500):'(no dialog)'") or "").replace("\n", " | "))
             except Exception as e:
