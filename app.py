@@ -1086,6 +1086,14 @@ def main():
                 print(f"续期按钮点击失败: {e}")
 
             sb.sleep(5)
+            try:
+                print("   [diag] after renew click url:", sb.get_current_url())
+                print("   [diag] after renew click body:",
+                      (sb.execute_script("return document.body.innerText") or "")[:500].replace("\n", " | "))
+                print("   [diag] dialog text:",
+                      (sb.execute_script("var d=document.querySelector('[role=dialog],dialog');return d?d.innerText.slice(0,500):'(no dialog)'") or "").replace("\n", " | "))
+            except Exception as e:
+                print("   [diag] err:", e)
             sb.refresh()
             print("⏳ 等待新的过期时间...")
             sb.wait_for_ready_state_complete()
