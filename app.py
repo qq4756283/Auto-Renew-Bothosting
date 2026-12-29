@@ -264,10 +264,23 @@ CLICK_JITTER = 3.0      # 随机抖动, 避免点击节奏过于规律
 XPAD = 30               # 组件左缘到复选框中心的像素偏移
 
 
-def apply_timezone(sb, tz="Asia/Tokyo") -> None:
-    """把浏览器时区对齐出口 IP (Tokyo), 避免 Turnstile 时区不一致判定。"""
+_TZ = ""
+
+def detect_timezone() -> str:
+    """把浏览器时区对齐出口 IP, 避免 Turnstile 时区不一致判定; 写死 Asia/Tokyo 在非日本出口上是明显的伪装特征。"""
+    global _TZ
+    if not _TZ:
+        proxy = os.environ.get("PROXY_SERVER", "").strip()
+        proxies = {"http": proxy, "https": proxy} if os.environ.get("IS_PROXY", "false").lower() == "true" and proxy else None
+        try:
+            _TZ = requests.get("https://ipapi.co/json/", proxies=proxies, timeout=15).json().get("timezone") or "UTC"
+        except Exception:
+            _TZ = "UTC"
+    return _TZ
+
+def apply_timezone(sb, tz="") -> None:
     try:
-        sb.driver.execute_cdp_cmd("Emulation.setTimezoneOverride", {"timezoneId": tz})
+        sb.driver.execute_cdp_cmd("Emulation.setTimezoneOverride", {"timezoneId": tz or detect_timezone()})
     except Exception:
         pass
 
@@ -1112,9 +1125,18 @@ def main():
 
             sb.sleep(5)
             try:
-                print("📮 续期接口返回:", sb.execute_script("return JSON.stringify(window.__bhFetchLog||[])")[:400])
+                renew_log = sb.execute_script("return JSON.stringify(window.__bhFetchLog||[])") or ""
             except Exception:
-                pass
+                renew_log = ""
+            print("📮 续期接口返回:", renew_log[:400])
+            if "RENEW_AUTOMATED" in renew_log:
+                # 站点按策略拒绝自动化续期: 再刷新/重试只会重复被拒, 直接告知手动续期
+                print("❌ 站点拒绝自动续期 (RENEW_AUTOMATED): 只能在本人浏览器里手动续期")
+                send_telegram_message(format_notification(
+                    "❌ 自动续期被站点拒绝",
+                    extra="请用你自己的浏览器打开 https://bot-hosting.net/dash/billings 点「续期免费套餐」→ 人机验证 → 「续期 4 天」",
+                    expiry_date=current_expiry or "（未获取到）"))
+                return
             sb.refresh()
             print("⏳ 等待新的过期时间...")
             sb.wait_for_ready_state_complete()
