@@ -761,8 +761,22 @@ def solve_turnstile(sb, timeout=120, tag="Turnstile", first_wait=FIRST_WAIT,
                     sb.save_screenshot("turnstile_after.png")
                 except Exception:
                     pass
+                try:
+                    body = (sb.execute_script("return document.body.innerText") or "")[:300].replace("\n", " | ")
+                    print("   [diag] after-click url:", sb.get_current_url(),
+                          "| dialog:", sb.execute_script("return !!document.querySelector('[role=dialog],dialog')"),
+                          "| body:", body)
+                except Exception as e:
+                    print("   [diag] err:", e)
             else:
                 print(f"⏳ {tag}组件尚未渲染, 不点击, 等待 token...")
+                try:
+                    body = (sb.execute_script("return document.body.innerText") or "")[:300].replace("\n", " | ")
+                    print("   [diag] url:", sb.get_current_url(),
+                          "| dialog:", sb.execute_script("return !!document.querySelector('[role=dialog],dialog')"),
+                          "| body:", body)
+                except Exception as e:
+                    print("   [diag] err:", e)
             next_click = time.time() + click_retry + random.uniform(0, click_jitter)
         time.sleep(2)
     ok = bool(turnstile_token(sb))
