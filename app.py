@@ -923,6 +923,32 @@ def main():
                 current_title = sb.get_title()
                 print(f"📝 当前URL: {current_url}, Title: {current_title}")
 
+                # 站点会按浏览器语言本地化(中文界面会让后面所有英文选择器失效), 先诊断并强制英文
+                try:
+                    info = sb.execute_script(
+                        "return {langs: navigator.languages, lang: navigator.language,"
+                        " cookie: document.cookie,"
+                        " ls: (function(){try{return localStorage.getItem('bh_lang')}catch(e){return 'err'}})(),"
+                        " htmlLang: document.documentElement.lang, title: document.title};")
+                    print("🔎 语言诊断:", info)
+                    print("🔎 页面文本:", sb.get_page_text()[:400].replace("\n", " | "))
+                except Exception as e:
+                    print("🔎 语言诊断失败:", e)
+                try:
+                    sb.execute_script(
+                        "document.cookie='bh_lang=en; Path=/; Max-Age=31536000; SameSite=Lax';"
+                        "try{localStorage.setItem('bh_lang','en')}catch(e){}")
+                    sb.driver.execute_cdp_cmd("Emulation.setLocaleOverride", {"locale": "en-US"})
+                    ua = sb.driver.execute_script("return navigator.userAgent")
+                    sb.driver.execute_cdp_cmd("Network.setUserAgentOverride",
+                                              {"userAgent": ua, "acceptLanguage": "en-US,en;q=0.9"})
+                    sb.open(f"{BASE_URL}/dash/billings")
+                    sb.wait_for_ready_state_complete()
+                    sb.sleep(3)
+                    print("🔎 强制英文后 Title:", sb.get_title())
+                except Exception as e:
+                    print("🔎 强制英文失败:", e)
+
                 if "/dash/billings" in current_url and "/login" not in current_url and "error=" not in current_url:
                     login_ok = True
                     print("✅ Password 登录成功,当前已到达账单页")
