@@ -784,22 +784,8 @@ def solve_turnstile(sb, timeout=120, tag="Turnstile", first_wait=FIRST_WAIT,
                     sb.save_screenshot("turnstile_after.png")
                 except Exception:
                     pass
-                try:
-                    body = (sb.execute_script("return document.body.innerText") or "")[:300].replace("\n", " | ")
-                    print("   [diag] after-click url:", sb.get_current_url(),
-                          "| dialog:", sb.execute_script("return !!document.querySelector('[role=dialog],dialog')"),
-                          "| body:", body)
-                except Exception as e:
-                    print("   [diag] err:", e)
             else:
                 print(f"⏳ {tag}组件尚未渲染, 不点击, 等待 token...")
-                try:
-                    body = (sb.execute_script("return document.body.innerText") or "")[:300].replace("\n", " | ")
-                    print("   [diag] url:", sb.get_current_url(),
-                          "| dialog:", sb.execute_script("return !!document.querySelector('[role=dialog],dialog')"),
-                          "| body:", body)
-                except Exception as e:
-                    print("   [diag] err:", e)
             next_click = time.time() + click_retry + random.uniform(0, click_jitter)
         time.sleep(2)
     ok = bool(turnstile_token(sb))
@@ -970,9 +956,8 @@ def main():
                     sb.open(f"{BASE_URL}/dash/billings")
                     sb.wait_for_ready_state_complete()
                     sb.sleep(3)
-                    print("🔎 切换英文后 Title:", sb.get_title())
                 except Exception as e:
-                    print("🔎 切换英文失败:", e)
+                    print("⚠️ 切换英文失败:", e)
 
                 if "/dash/billings" in current_url and "/login" not in current_url and "error=" not in current_url:
                     login_ok = True
@@ -1116,7 +1101,7 @@ def main():
                     }
                 """)
             except Exception as e:
-                print("   [diag] fetch hook err:", e)
+                print("⚠️ fetch hook err:", e)
             try:
                 selector = 'div[role="dialog"] button.btn-primary' 
                 sb.click(selector, timeout=8)
@@ -1127,14 +1112,9 @@ def main():
 
             sb.sleep(5)
             try:
-                print("   [diag] after renew click url:", sb.get_current_url())
-                print("   [diag] after renew click body:",
-                      (sb.execute_script("return document.body.innerText") or "")[:500].replace("\n", " | "))
-                print("   [diag] fetch log:", sb.execute_script("return JSON.stringify(window.__bhFetchLog||[])")[:800])
-                print("   [diag] dialog text:",
-                      (sb.execute_script("var d=document.querySelector('[role=dialog],dialog');return d?d.innerText.slice(0,500):'(no dialog)'") or "").replace("\n", " | "))
-            except Exception as e:
-                print("   [diag] err:", e)
+                print("📮 续期接口返回:", sb.execute_script("return JSON.stringify(window.__bhFetchLog||[])")[:400])
+            except Exception:
+                pass
             sb.refresh()
             print("⏳ 等待新的过期时间...")
             sb.wait_for_ready_state_complete()
